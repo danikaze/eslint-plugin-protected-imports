@@ -26,6 +26,7 @@ beforeAll(
       'components/bar/index.ts',
       'components/bar/bar.tsx',
       'utils/sum.ts',
+      'app/main.ts',
       'custom/public.ts',
       'custom/private.ts',
       'collision/with-entry.ts',
@@ -36,6 +37,22 @@ beforeAll(
       mkdirSync(path.dirname(absolute), { recursive: true });
       writeFileSync(absolute, '');
     }
+    writeFileSync(
+      path.join(root, 'tsconfig.base.json'),
+      JSON.stringify({
+        compilerOptions: {
+          baseUrl: '.',
+          paths: {
+            '@/*': ['missing/*', 'components/*'],
+            'secret': ['components/foo/use-foo'],
+          },
+        },
+      })
+    );
+    writeFileSync(
+      path.join(root, 'app/tsconfig.json'),
+      JSON.stringify({ extends: '../tsconfig.base.json' })
+    );
   }
 );
 
@@ -67,6 +84,48 @@ function lint(code, filename = 'components/bar/bar.js', options, parser) {
   expect(messages.every(isRuleDiagnostic)).toBe(true);
   return messages;
 }
+
+describe('TypeScript aliases', () => {
+  it.each(['@/foo/use-foo.js', 'secret', 'components/foo/use-foo'])(
+    'checks inherited mappings and baseUrl for %s',
+    (specifier) => {
+      const messages = lint(`import "${specifier}"`, 'app/main.ts');
+      expect(messages).toHaveLength(1);
+      expect(messages[0].message).toContain(
+        `'${specifier}' accesses a private module in 'components'`
+      );
+    }
+  );
+
+  it('allows public entries, packages and unresolved aliases', () => {
+    expect(
+      lint(
+        'import "@/index"; import "some-package"; import "@/missing"',
+        'app/main.ts'
+      )
+    ).toEqual([]);
+  });
+
+  it('resolves explicit config paths from the ESLint working directory', () => {
+    const messages = lint('export * from "secret"', 'components/bar/bar.js', {
+      tsconfig: 'tsconfig.base.json',
+    });
+    expect(messages).toHaveLength(1);
+    expect(messages[0].message).toContain("'components/foo'");
+  });
+
+  it('can disable discovery without disabling relative imports', () => {
+    const messages = lint(
+      'import "secret"; import "../components/shared"',
+      'app/main.ts',
+      {
+        tsconfig: false,
+      }
+    );
+    expect(messages).toHaveLength(1);
+    expect(messages[0].message).toContain("'../components/shared'");
+  });
+});
 
 describe(
   'public entry paths',

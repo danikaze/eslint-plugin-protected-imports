@@ -49,8 +49,27 @@ directory are allowed.
 Relative specifiers resolve from the importing file. Leading slash specifiers
 are relative to ESLint's working directory. Run ESLint with the desired project
 root as its working directory. The rule checks existing local targets, including
-extensionless paths for common JavaScript and TypeScript extensions. Bare
-package specifiers and TypeScript aliases are outside this version's coverage.
+extensionless paths for common JavaScript and TypeScript extensions.
+
+### TypeScript aliases
+
+By default, the rule looks for the nearest `tsconfig.json` starting in the
+importing file's directory. It uses `paths` and `baseUrl`, including settings
+inherited through `extends`, for both JavaScript and TypeScript files.
+For example, if `@/*` maps to `./components/*`, importing `@/foo/use-foo`
+from `components/bar/bar.tsx` violates the same boundary as `../foo/use-foo`.
+Unresolved imports, aliases into `node_modules`, and targets outside ESLint's
+working directory are ignored.
+
+Set `tsconfig` to a config file path relative to ESLint's working directory
+or an absolute path. Use `false` to disable alias resolution or `true` for
+automatic discovery.
+
+```js
+'protected-imports/public-entry': ['error', { tsconfig: './tsconfig.app.json' }]
+```
+
+### Public entry files
 
 To override the default `index.*` entry pattern, provide an array of filenames
 or filename patterns using `*` as a wildcard. Import the entry explicitly when

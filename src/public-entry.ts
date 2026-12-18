@@ -1,10 +1,17 @@
 import type { Rule, Scope } from 'eslint';
 import type { Node } from 'estree';
+import {
+  createPathsMatcher,
+  getTsconfig,
+  parseTsconfig,
+  type PathsMatcher,
+} from 'get-tsconfig';
 import { readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 interface RuleOptions {
   entryFiles?: string[];
+  tsconfig?: boolean | string;
 }
 
 interface LocalTarget {
@@ -58,6 +65,23 @@ function localPath(
   if (/^\.{1,2}(?:\/|$)/.test(specifier)) {
     return path.resolve(path.dirname(importer), specifier);
   }
+}
+
+/** Loads the importer's nearest config or the exact file selected by the user. */
+function aliasMatcher(
+  importer: string,
+  root: string,
+  tsconfig: boolean | string
+): PathsMatcher | null {
+  if (typeof tsconfig === 'string') {
+    const filename = path.resolve(root, tsconfig);
+    return createPathsMatcher({
+      path: filename,
+      config: parseTsconfig(filename),
+    });
+  }
+  const project = tsconfig && getTsconfig(path.dirname(importer));
+  return project ? createPathsMatcher(project) : null;
 }
 
 /** Finds an existing local file or directory using the supported extensions. */
@@ -114,6 +138,7 @@ const publicEntry: Rule.RuleModule = {
       {
         type: 'object',
         properties: {
+          tsconfig: { type: ['boolean', 'string'], minLength: 1 },
           entryFiles: {
             type: 'array',
             items: { type: 'string', pattern: '^[^/\\\\]+$' },
@@ -141,6 +166,31 @@ const publicEntry: Rule.RuleModule = {
     const options = context.options[0] as RuleOptions | undefined;
     const matches = (options?.entryFiles ?? ['index.*']).map(entryMatcher);
     const entriesByDirectory = new Map<string, string[]>();
+    let matchAlias: PathsMatcher | null | undefined;
+
+    /** Load the config once per file, only when a bare specifier needs it. */
+    function importTarget(specifier: string): LocalTarget | undefined {
+      const local = localPath(specifier, importer, root);
+      if (local) {
+        return isInside(root, local) ? resolveTarget(local) : undefined;
+      }
+      if (matchAlias === undefined) {
+        matchAlias = aliasMatcher(importer, root, options?.tsconfig ?? true);
+      }
+      for (const candidate of matchAlias?.(specifier) ?? []) {
+        const target = resolveTarget(candidate);
+        if (target) {
+          const relative = path.relative(root, candidate);
+          if (
+            isInside(root, candidate) &&
+            !relative.split(path.sep).includes('node_modules')
+          ) {
+            return target;
+          }
+          break;
+        }
+      }
+    }
 
     /** Lists and caches the matching public entry files in a directory. */
     function entriesFor(directory: string): string[] {
@@ -176,12 +226,7 @@ const publicEntry: Rule.RuleModule = {
         return;
       }
 
-      const filename = localPath(source.value, importer, root);
-      if (!filename || !isInside(root, filename)) {
-        return;
-      }
-
-      const target = resolveTarget(filename);
+      const target = importTarget(source.value);
       if (!target) {
         return;
       }
