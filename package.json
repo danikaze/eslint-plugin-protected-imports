@@ -1,6 +1,6 @@
 {
   "name": "eslint-plugin-protected-imports",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Provide protected imports in your JavaScript and TypeScript projects",
   "author": "danikaze <danikaze@gmail.com>",
   "repository": {
